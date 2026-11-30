@@ -25,10 +25,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=JetBrains+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap">
 <style>
-/* CYBER v2 · monochrome. Links as a SQL*Plus result set (EN/PT), beside a live 3D wireframe of
-   high-availability database architectures that rebuild themselves from ~2,800 particles:
-   Data Guard switchover, RAC node eviction, fast-start failover through a far sync instance.
-   Every scene is scripted and its events stream into an alert.log tail.
+/* CYBER v7 · in production since 30/11/2026 (v6 kept in tag cyber-v6) · monochrome. Links as a SQL*Plus result set (EN/PT) with two more
+   queries (competencies, certifications), beside a live 3D wireframe of five database operations that
+   rebuild themselves from ~2,800 particles: Data Guard switchover, RAC node eviction, fast-start failover
+   through a far sync instance, an RMAN backup with restore validation, and an ASM disk drop with rebalance.
+   Every scene is scripted; its events stream into an alert.log tail, mark a seekable timeline and drive a
+   live Average Active Sessions chart. Hovering a link traces a route from the row to the current primary.
    Palette, for a colourblind reader: only black, white and greys. Ground #050505,
    text off-white #f2f2ee, secondary grey #a3a39e, locked rows #85857f. No meaning rests on colour:
    ONLINE is a solid square, LOCKED a hollow one; failures show as flicker, shatter and strike-through. */
@@ -62,6 +64,7 @@ body {
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  touch-action: pan-y pinch-zoom;   /* sideways finger drags reach the page (orbit); vertical ones scroll */
 }
 
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
@@ -134,6 +137,7 @@ body::after {
   right: max(16px, env(safe-area-inset-right, 0px));
   text-align: right;
 }
+.hud.ctl .frame { background: rgba(5, 5, 5, 0.72); min-width: 25rem; }
 .tabs { display: flex; gap: 4px; justify-content: flex-end; margin-bottom: 0.5rem; }
 .tabs button {
   font: 500 0.64rem / 1 var(--mono);
@@ -148,8 +152,16 @@ body::after {
 .tabs button[aria-pressed="true"] { color: var(--void); background: var(--white); border-color: var(--white); }
 .tabs button:hover:not([aria-pressed="true"]) { color: var(--white); border-color: var(--line-strong); }
 .tabs button:focus-visible { outline: 1px solid var(--white); outline-offset: 2px; }
-.bar { height: 2px; background: var(--line); margin-top: 0.4rem; position: relative; overflow: hidden; }
-.bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--white); }
+/* scene timeline: event ticks, playhead, click to seek */
+.tl { position: relative; height: 14px; margin-top: 0.45rem; cursor: pointer; }
+.tl::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: var(--line); }
+.tl i { position: absolute; left: 0; top: 6px; height: 2px; width: 100%; background: var(--white); transform-origin: 0 50%; transform: scaleX(0); }
+.tl .mk { position: absolute; top: 2px; width: 1px; height: 10px; background: var(--grey); }
+.tl .mk.past { background: var(--white); }
+.tl .ph { position: absolute; top: 0; left: 0; width: 7px; height: 14px; margin-left: -3px; border: 1px solid var(--white); background: var(--void); }
+.tl:hover::before { background: var(--line-strong); }
+.next { margin-top: 0.25rem; color: var(--grey); }
+.next b { color: var(--white); }
 
 /* ---------- language switch ---------- */
 .lang {
@@ -185,6 +197,7 @@ body::after {
   padding-left: max(16px, env(safe-area-inset-left, 0px));
   padding-right: max(16px, env(safe-area-inset-right, 0px));
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(2rem, 5vh, 3rem);
 }
 
@@ -307,6 +320,69 @@ h1.glitch::after { opacity: 1; animation: slice 0.45s steps(4) 1; }
   text-transform: uppercase;
 }
 .console-body { padding: 1rem 1rem 1.25rem; min-width: 0; }
+
+/* query tabs: three result sets in the same session */
+.qtabs { display: flex; gap: 2px; padding: 0.6rem 1rem 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.qtabs::-webkit-scrollbar { display: none; }
+.qtabs button {
+  flex: none;
+  font: 500 var(--step--1) / 1 var(--mono);
+  letter-spacing: 0.06em;
+  color: var(--grey);
+  background: none;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  padding: 0.55rem 0.8rem 0.5rem;
+  cursor: pointer;
+  position: relative;
+  top: 1px;
+}
+.qtabs button .n { color: var(--locked); margin-right: 0.5ch; }
+.qtabs button[aria-selected="true"] { color: var(--white); background: rgba(8, 8, 8, 0.96); border-color: var(--line-strong); }
+.qtabs button[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--white); }
+.qtabs button:hover:not([aria-selected="true"]) { color: var(--white); }
+.qtabs button:focus-visible { outline: 1px solid var(--white); outline-offset: -3px; }
+.query .cur { display: inline-block; width: 0.6em; background: var(--white); animation: blink 1.05s steps(1) infinite; }
+.panel[hidden] { display: none; }
+html.snap .panel .rows > li, html.snap .panel .feedback { animation: none; }
+.panel .rows > li, .panel .feedback { animation: rowin 0.3s steps(3) backwards; }
+@keyframes rowin { from { opacity: 0; transform: translateX(-6px); } }
+
+.sk-head, .srow { display: grid; grid-template-columns: 1.8rem 10.5rem minmax(0, 1fr); gap: 0.9rem; align-items: center; }
+.sk-head { padding: 0 0.75rem 0.35rem; font-size: var(--step--1); letter-spacing: 0.12em; color: var(--grey); }
+.srow { padding: 0.55rem 0.75rem; border-left: 2px solid var(--white); background: rgba(242, 242, 238, 0.025); }
+.srow .n { color: var(--locked); font-size: var(--step--1); }
+.srow .nm { font-weight: 700; font-size: var(--step--1); letter-spacing: 0.08em; }
+.srow .sv { min-width: 0; display: grid; }
+.srow .sv b { font-weight: 500; }
+.srow .sv i { font-style: normal; color: var(--grey); font-size: var(--step--1); }
+.srow:hover { background: rgba(242, 242, 238, 0.08); }
+
+.ct-head, .crow { display: grid; grid-template-columns: minmax(0, 1fr) 4.5rem; gap: 1rem; align-items: center; }
+.ct-head { padding: 0 0.75rem 0.35rem; font-size: var(--step--1); letter-spacing: 0.12em; color: var(--grey); }
+.crow { padding: 0.45rem 0.75rem; }
+.crow .nm::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 0.8em; vertical-align: 0.12em; background: var(--white); }
+.crow .lv { justify-self: end; font-size: 0.68rem; letter-spacing: 0.12em; color: var(--grey); border: 1px solid var(--line-strong); padding: 0.1rem 0.4rem; }
+.crow .lv.pro { color: var(--void); background: var(--white); border-color: var(--white); font-weight: 700; }
+.crow:hover { background: rgba(242, 242, 238, 0.06); }
+
+/* ---------- Average Active Sessions ---------- */
+.ash { position: relative; min-width: 0; background: rgba(8, 8, 8, 0.93); box-shadow: inset 0 0 0 1px var(--line-strong); }   /* no backdrop blur: re-blurring the live scene every frame is costly */
+.ash-bar { display: flex; justify-content: space-between; gap: 1rem; padding: 0.5rem 1rem; border-bottom: 1px solid var(--line); font-size: var(--step--1); letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); }
+.ash-bar b { color: var(--white); font-weight: 700; }
+.ash-body { padding: 0.75rem 1rem 0.9rem; display: grid; gap: 0.6rem; }
+.ash canvas { display: block; width: 100%; max-width: 100%; height: 128px; }
+.ash-body { min-width: 0; }
+.ash .legend { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.3rem 1rem; font-size: 0.7rem; color: var(--grey); }
+.ash .legend li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; white-space: nowrap; }
+.ash .legend li b { margin-left: auto; color: var(--white); font-weight: 500; }
+.ash .sw { flex: none; width: 14px; height: 10px; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sw.cpu { background: var(--white); }
+.sw.uio { background: repeating-linear-gradient(45deg, var(--white) 0 1.2px, transparent 1.2px 4px); }
+.sw.sio { background: repeating-linear-gradient(90deg, var(--white) 0 1.2px, transparent 1.2px 4px); }
+.sw.com { background: radial-gradient(circle, var(--white) 0 1px, transparent 1.4px) 0 0 / 4px 4px; }
+.sw.clu { background: repeating-linear-gradient(45deg, var(--white) 0 1px, transparent 1px 5px), repeating-linear-gradient(-45deg, var(--white) 0 1px, transparent 1px 5px); }
+.sw.net { background: repeating-linear-gradient(0deg, var(--white) 0 1.2px, transparent 1.2px 4px); }
 .query { margin: 0 0 1rem; white-space: pre-wrap; word-break: break-word; color: var(--white); }
 .query .p { color: var(--locked); }
 .query .k { font-weight: 700; }
@@ -370,7 +446,15 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
 .boot pre .ok { color: var(--white); font-weight: 700; }
 .boot pre .hi { color: var(--white); }
 .boot .skip { margin: 1.5rem auto 0; width: min(44rem, 100%); font-size: 0.7rem; letter-spacing: 0.12em; color: var(--locked); text-transform: uppercase; }
-.boot.done { opacity: 0; visibility: hidden; }
+.boot pre .bar { color: var(--white); letter-spacing: 0.05em; }
+/* CRT power-off: the boot screen folds into a line, then a dot */
+.boot.done { pointer-events: none; animation: crt 0.6s cubic-bezier(.7, 0, .84, 0) forwards; }
+.boot.gone { display: none; }
+@keyframes crt {
+  0% { transform: none; opacity: 1; filter: brightness(1); }
+  55% { transform: scale(1, 0.006); opacity: 1; filter: brightness(3); }
+  100% { transform: scale(0, 0.006); opacity: 0; visibility: hidden; }
+}
 
 /* wide screens: content on the left, the architecture gets the right side */
 @media (min-width: 1100px) {
@@ -389,10 +473,18 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   .rs-head, .rs-rule { display: none; }
   .row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0.1rem; }
   .row .dest { grid-column: 1 / -1; grid-row: 2; font-size: var(--step--1); }
+  .sk-head, .ct-head { display: none; }
+  .srow { grid-template-columns: 1.6rem minmax(0, 1fr); row-gap: 0.2rem; }
+  .srow .sv { grid-column: 2; }
+  .qtabs { padding-inline: 0.5rem; }
+  .qtabs .sch { display: none; }
+  .qtabs button { padding-inline: 0.65rem; }
+  .ash .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .core .r1, .core .r2 { animation-duration: 160s; }
-  .core .face::after, .eyebrow b, .grain { animation: none; }
+  .core .face::after, .eyebrow b, .grain, .panel .rows > li, .panel .feedback, .query .cur { animation: none; }
+  .boot.done { animation: none; opacity: 0; visibility: hidden; }
 }
 </style>
 
@@ -426,11 +518,14 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       <button type="button" data-scene="0" aria-pressed="true">01 Data Guard</button>
       <button type="button" data-scene="1" aria-pressed="false">02 RAC</button>
       <button type="button" data-scene="2" aria-pressed="false">03 FSFO</button>
+      <button type="button" data-scene="3" aria-pressed="false">04 RMAN</button>
+      <button type="button" data-scene="4" aria-pressed="false">05 ASM</button>
     </div>
     <div aria-hidden="true">
       <span>redo <b id="h-redo">0</b> pkt/s · <span data-i18n="h-lag">apply lag</span> <b id="h-lag">0s</b></span><br>
       <span>SCN <b id="h-scn">0</b> · fps <b id="h-fps">0</b></span>
-      <div class="bar"><i id="h-bar"></i></div>
+      <div class="tl" id="tl"><i id="h-bar"></i><span class="ph" id="tl-ph"></span></div>
+      <div class="next" id="tl-next">&nbsp;</div>
     </div>
   </div>
 </div>
@@ -482,11 +577,17 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       <span id="console-title">SQL*Plus · pablo@ptravesso</span>
       <span data-i18n="session">session 1 · read write · tls</span>
     </div>
+    <div class="qtabs" role="tablist" aria-label="Queries">
+      <button type="button" role="tab" id="tab-links" aria-controls="p-links" aria-selected="true"><span class="n">1</span><span class="sch">pablo.</span>links</button>
+      <button type="button" role="tab" id="tab-skills" aria-controls="p-skills" aria-selected="false" tabindex="-1"><span class="n">2</span><span class="sch">pablo.</span>skills</button>
+      <button type="button" role="tab" id="tab-certs" aria-controls="p-certs" aria-selected="false" tabindex="-1"><span class="n">3</span><span class="sch">pablo.</span>certifications</button>
+    </div>
     <div class="console-body">
-<pre class="query"><span class="p">SQL&gt;</span> <span class="k">SELECT</span> channel, destination, status
+<pre class="query" id="query"><span class="p">SQL&gt;</span> <span class="k">SELECT</span> channel, destination, status
 <span class="p">  2</span>  <span class="k">FROM</span>   pablo.links
 <span class="p">  3</span>  <span class="k">ORDER BY</span> rank <span class="o">/* uplink */</span>;</pre>
 
+      <div class="panel" id="p-links" role="tabpanel" aria-labelledby="tab-links">
       <div class="rs-head" aria-hidden="true"><span>CHANNEL</span><span>DESTINATION</span><span style="text-align:right">STATUS</span></div>
       <div class="rs-rule" aria-hidden="true">------------ -------------------------------------- ----------</div>
 
@@ -532,6 +633,36 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
 
       <p class="feedback"><span data-i18n="rows">5 rows selected.</span><span>Elapsed: 00:00:00.01</span></p>
       <p class="toast" id="toast" aria-live="polite"></p>
+      </div>
+
+      <div class="panel" id="p-skills" role="tabpanel" aria-labelledby="tab-skills" hidden>
+        <div class="sk-head" aria-hidden="true"><span>#</span><span>COMPETENCY</span><span>STACK / SCOPE</span></div>
+        <div class="rs-rule" aria-hidden="true">-- ------------ -------------------------------------------------</div>
+        <ul class="rows" id="skills"></ul>
+        <p class="feedback"><span data-i18n="rows8">8 rows selected.</span><span>Elapsed: 00:00:00.02</span></p>
+      </div>
+
+      <div class="panel" id="p-certs" role="tabpanel" aria-labelledby="tab-certs" hidden>
+        <div class="ct-head" aria-hidden="true"><span>CERTIFICATION</span><span style="text-align:right">LVL</span></div>
+        <div class="rs-rule" aria-hidden="true">--------------------------------------------------- -----</div>
+        <ul class="rows" id="certs"></ul>
+        <p class="feedback"><span data-i18n="rows12">12 rows selected.</span><span>Elapsed: 00:00:00.01</span></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="ash" aria-labelledby="ash-title">
+    <div class="ash-bar"><span id="ash-title" data-i18n="ash-title">Average active sessions</span><span>AAS <b id="ash-aas">0.0</b></span></div>
+    <div class="ash-body">
+      <canvas id="ash" role="img" aria-label="Live chart of average active sessions by wait class, following the scenario on screen"></canvas>
+      <ul class="legend" id="ash-legend">
+        <li><span class="sw cpu"></span>CPU<b>0.0</b></li>
+        <li><span class="sw uio"></span>User I/O<b>0.0</b></li>
+        <li><span class="sw sio"></span>System I/O<b>0.0</b></li>
+        <li><span class="sw com"></span>Commit<b>0.0</b></li>
+        <li><span class="sw clu"></span>Cluster<b>0.0</b></li>
+        <li><span class="sw net"></span>Network<b>0.0</b></li>
+      </ul>
     </div>
   </section>
 
@@ -539,9 +670,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     <span>database_role: <b>PRIMARY</b></span>
     <span>open_mode: <b>READ WRITE</b></span>
     <span>protection_mode: <b>MAXIMUM AVAILABILITY</b></span>
+    <span>startup: <b>NOV-2022</b></span>
+    <span>uptime: <b id="uptime">0d 00:00:00</b></span>
     <span data-i18n="uptime">■ listening</span>
   </footer>
-  <p class="hint" data-i18n="hint">click the background for the next scenario · move to orbit the camera</p>
+  <p class="hint" data-i18n="hint">click the background for the next scenario · drag the timeline to seek · hover a link to trace its route</p>
 </main>
 
 <script>
@@ -549,6 +682,9 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   "use strict";
 
   var reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches && !/[?&]motion=1\b/.test(location.search);
+  // ?snap=1: motion settles at once and nothing glitches (screenshots, tests only)
+  var snap = /[?&]snap=1\b/.test(location.search);
+  if (snap) document.documentElement.classList.add("snap");
 
   /* ================= i18n ================= */
   var copy = {
@@ -559,8 +695,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       soon: "coming soon", "soon-blog": "being written", "soon-cv": "being updated",
       sealed: "LOCKED", rows: "5 rows selected.", cv: "Résumé",
       uptime: "■ listening", newtab: "(opens in a new tab)",
-      hint: "click the background for the next scenario · move to orbit the camera",
+      hint: "click the background for the next scenario · click the timeline to jump · hover a link to trace its route",
       skip: "press any key or click to skip", "h-lag": "apply lag",
+      rows8: "8 rows selected.", rows12: "12 rows selected.", "ash-title": "Average active sessions",
+      next: "next", done: "scenario complete · next in",
+      "hint-touch": "tap the background for the next scenario · drag sideways to orbit the camera",
       typed: ["Oracle DBA · PostgreSQL · MySQL.", "Performance & SQL tuning · AWR · ASH.", "Data Guard · RAC · ASM · RMAN.", "Keeping production up while you sleep."],
       toast: {
         cv: "ORA-01033: the résumé is being updated. Coming soon.",
@@ -575,8 +714,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       soon: "em breve", "soon-blog": "em escrita", "soon-cv": "em atualização",
       sealed: "BLOQUEADO", rows: "5 linhas selecionadas.", cv: "Currículo",
       uptime: "■ escutando", newtab: "(abre em nova aba)",
-      hint: "clique no fundo para o próximo cenário · mova o cursor para girar a câmera",
+      hint: "clique no fundo para o próximo cenário · clique na linha do tempo para pular · passe o mouse num link para ver a rota",
       skip: "pressione qualquer tecla ou clique para pular", "h-lag": "apply lag",
+      rows8: "8 linhas selecionadas.", rows12: "12 linhas selecionadas.", "ash-title": "Sessões ativas médias",
+      next: "próximo", done: "cenário concluído · próximo em",
+      "hint-touch": "toque no fundo para o próximo cenário · arraste para o lado para girar a câmera",
       typed: ["DBA Oracle · PostgreSQL · MySQL.", "Tuning de performance e de SQL · AWR · ASH.", "Data Guard · RAC · ASM · RMAN.", "Mantendo a produção de pé enquanto você dorme."],
       toast: {
         cv: "ORA-01033: o currículo está em atualização. Em breve.",
@@ -597,9 +739,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       var k = el.getAttribute("data-i18n");
       if (typeof t[k] === "string") el.textContent = t[k];
     });
+    if (window.matchMedia("(pointer: coarse)").matches) document.querySelector(".hint").textContent = t["hint-touch"];
     document.querySelectorAll(".lang button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === lang)); });
     toastEl.textContent = "";
     startTyping(t.typed);
+    if (typeof renderSkills === "function") renderSkills();
     try { localStorage.setItem("pt-links-lang", lang); } catch (e) {}
   }
   document.querySelectorAll(".lang button").forEach(function (b) { b.addEventListener("click", function () { applyLang(b.getAttribute("data-lang")); }); });
@@ -632,7 +776,95 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     el.addEventListener("click", function () { sealedMsg(el); });
     el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); sealedMsg(el); } });
   });
+  /* ================= query tabs: links · skills · certifications ================= */
+  // same content as the GitHub competency banner (variant I, refined)
+  var SKILLS = [   // name EN, name PT, stack, scope EN, scope PT
+    ["ORACLE DATABASE", "ORACLE DATABASE", "19c · Grid Infrastructure", "administration · automation · migration", "administração · automação · migração"],
+    ["HIGH AVAILABILITY", "ALTA DISPONIBILIDADE", "Data Guard · Broker", "RAC · ASM · Clusterware", "RAC · ASM · Clusterware"],
+    ["BACKUP & RECOVERY", "BACKUP & RECOVERY", "RMAN · Data Pump", "backup policies & routines · restore validation", "políticas e rotinas de backup · validação de restore"],
+    ["PERFORMANCE TUNING", "TUNING DE PERFORMANCE", "AWR · ASH · Statspack", "SQL tuning · execution plans", "tuning de SQL · planos de execução"],
+    ["CLOUD", "NUVEM", "OCI · Autonomous Database", "enterprise clients · on-premises to cloud", "clientes enterprise · do on-premises à nuvem"],
+    ["LINUX & AUTOMATION", "LINUX E AUTOMAÇÃO", "Linux · Bash", "system administration · scheduled jobs · oratop", "administração de sistema · jobs agendados · oratop"],
+    ["OTHER DATABASES", "OUTROS BANCOS", "SQL Server · MySQL · PostgreSQL", "MySQL 8.0 certified", "certificação MySQL 8.0"],
+    ["AI VECTOR SEARCH", "AI VECTOR SEARCH", "Oracle 23ai / 26ai", "certified professional", "profissional certificado"]
+  ];
+  var CERTS = [
+    ["Oracle Database Administration", "PRO"], ["MySQL 8.0 Database Administrator", "PRO"], ["Cloud Database Service", "PRO"],
+    ["Cloud Database Migration", "PRO"], ["Autonomous Database Cloud", "PRO"], ["AI Vector Search", "PRO"],
+    ["Oracle Database SQL", "ASSOC"], ["MySQL Implementation", "ASSOC"], ["OCI Architect", "ASSOC"],
+    ["OCI Foundations", "ASSOC"], ["LPIC-1 · Linux", "LPI"], ["Oracle Specialist badges", "×3"]
+  ];
+  var QUERIES = {
+    links: [["SELECT", " channel, destination, status"], ["FROM", "   pablo.links"], ["ORDER BY", " rank", "/* uplink */"]],
+    skills: [["SELECT", " competency, stack, scope"], ["FROM", "   pablo.skills"], ["ORDER BY", " rank"]],
+    certs: [["SELECT", " certification, lvl"], ["FROM", "   pablo.certifications"], ["ORDER BY", " rank"]]
+  };
+  function renderSkills() {
+    var ul = document.getElementById("skills"), pt = lang === "pt";
+    ul.textContent = "";
+    SKILLS.forEach(function (s, i) {
+      var li = document.createElement("li");
+      li.className = "srow"; li.style.animationDelay = (i * 45) + "ms";
+      li.innerHTML = '<span class="n"></span><span class="nm"></span><span class="sv"><b></b><i></i></span>';
+      li.querySelector(".n").textContent = "0" + (i + 1);
+      li.querySelector(".nm").textContent = pt ? s[1] : s[0];
+      li.querySelector("b").textContent = s[2];
+      li.querySelector("i").textContent = pt ? s[4] : s[3];
+      ul.appendChild(li);
+    });
+  }
+  (function () {
+    var ul = document.getElementById("certs");
+    CERTS.forEach(function (c, i) {
+      var li = document.createElement("li");
+      li.className = "crow"; li.style.animationDelay = (i * 35) + "ms";
+      li.innerHTML = '<span class="nm"></span><span class="lv"></span>';
+      li.querySelector(".nm").textContent = c[0];
+      var lv = li.querySelector(".lv"); lv.textContent = c[1]; if (c[1] === "PRO") lv.classList.add("pro");
+      ul.appendChild(li);
+    });
+    document.querySelectorAll("#p-links .rows > li").forEach(function (li, i) { li.style.animationDelay = (i * 45) + "ms"; });
+  })();
+  var queryEl = document.getElementById("query"), qTimer = null;
+  function queryHtml(q) {
+    return q.map(function (l, i) {
+      return '<span class="p">' + (i ? "  " + (i + 1) : "SQL&gt;") + "</span>" + (i ? "  " : " ") + '<span class="k">' + l[0] + "</span>" + l[1] +
+        (l[2] ? ' <span class="o">' + l[2] + "</span>" : "") + (i === q.length - 1 ? ";" : "");
+    }).join("\n");
+  }
+  function queryText(q) {
+    return q.map(function (l, i) { return (i ? "  " + (i + 1) + "  " : "SQL> ") + l[0] + l[1] + (l[2] ? " " + l[2] : "") + (i === q.length - 1 ? ";" : ""); }).join("\n");
+  }
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".qtabs [role=tab]"));
+  function selectTab(tab, focus) {
+    var key = tab.id.slice(4);
+    tabs.forEach(function (t) { var on = t === tab; t.setAttribute("aria-selected", String(on)); t.tabIndex = on ? 0 : -1; });
+    if (focus) tab.focus();
+    document.querySelectorAll(".console .panel").forEach(function (p) { p.hidden = true; });
+    var panel = document.getElementById("p-" + key), full = queryText(QUERIES[key]), n = 0;
+    if (qTimer) clearTimeout(qTimer);
+    if (reduce || snap) { queryEl.innerHTML = queryHtml(QUERIES[key]); panel.hidden = false; return; }
+    (function type() {   // the query is typed, then "executed": the result set appears row by row
+      n = Math.min(full.length, n + 3);
+      queryEl.textContent = full.slice(0, n);
+      var c = document.createElement("span"); c.className = "cur"; c.innerHTML = "&nbsp;"; queryEl.appendChild(c);
+      if (n < full.length) { qTimer = setTimeout(type, 14); return; }
+      qTimer = setTimeout(function () { queryEl.innerHTML = queryHtml(QUERIES[key]); panel.hidden = false; }, 160);
+    })();
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener("click", function () { if (t.getAttribute("aria-selected") !== "true") selectTab(t); });
+    t.addEventListener("keydown", function (e) {
+      var j = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : null;
+      if (j === null) return;
+      e.preventDefault(); selectTab(tabs[(j + tabs.length) % tabs.length], true);
+    });
+  });
+
   applyLang(lang);
+  // ?tab=skills|certs opens that result set (screenshots, tests)
+  var qt = /[?&]tab=(skills|certs)\b/.exec(location.search);
+  if (qt) selectTab(document.getElementById("tab-" + qt[1]));
 
   /* ================= small UI effects ================= */
   var nameEl = document.getElementById("name");
@@ -664,7 +896,7 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(lock);
     window.addEventListener("resize", lock);
     function run() {
-      if (reduce || busy) return;
+      if (reduce || busy || snap) return;
       busy = true;
       if (curTimer) clearTimeout(curTimer);
       cur.classList.remove("off");
@@ -695,8 +927,34 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   var clockEl = document.getElementById("clock"), fmt = null;
   try { fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }); } catch (e) {}
   function hhmmss() { return fmt ? fmt.format(new Date()) : new Date().toTimeString().slice(0, 8); }
-  function tickClock() { clockEl.textContent = hhmmss() + " UTC−3"; }
+  // uptime since the first DBA role (Nov 2022), counted from 01-NOV-2022 00:00 São Paulo time
+  var upEl = document.getElementById("uptime"), UP0 = Date.UTC(2022, 10, 1, 3, 0, 0);
+  function p2(v) { return (v < 10 ? "0" : "") + v; }
+  function tickClock() {
+    clockEl.textContent = hhmmss() + " UTC−3";
+    var s = Math.max(0, (Date.now() - UP0) / 1000 | 0), d = s / 86400 | 0; s -= d * 86400;
+    upEl.textContent = d.toLocaleString("en-US") + "d " + p2(s / 3600 | 0) + ":" + p2((s % 3600) / 60 | 0) + ":" + p2(s % 60);
+  }
   tickClock(); setInterval(tickClock, 1000);
+
+  // São Paulo date parts, for the RMAN and SQL*Plus banners
+  function nowParts() {
+    var p = {}, d = new Date();
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", weekday: "short", month: "short", day: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
+        .formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+      new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", month: "2-digit" }).formatToParts(d).forEach(function (x) { if (x.type === "month") p.mm = x.value; });
+    } catch (e) {
+      var iso = d.toISOString(); p = { weekday: "Sun", month: "Jan", day: iso.slice(8, 10), year: iso.slice(0, 4), hour: iso.slice(11, 13), minute: iso.slice(14, 16), second: iso.slice(17, 19), mm: iso.slice(5, 7) };
+    }
+    var hms = p.hour + ":" + p.minute + ":" + p.second;
+    return {
+      banner: p.weekday + " " + p.month + " " + p.day + " " + hms + " " + p.year,            // Sun Nov 29 03:15:02 2026
+      rd: p.day + "-" + p.month.toUpperCase() + "-" + p.year.slice(2),                        // 29-NOV-26
+      dir: p.year + "_" + p.mm + "_" + p.day,                                                  // 2026_11_29
+      tag: "TAG" + p.year + p.mm + p.day + "T" + p.hour + p.minute + p.second                  // TAG20261129T031502
+    };
+  }
 
   // film grain tile
   (function () {
@@ -713,34 +971,38 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   function endBoot() {
     if (boot.classList.contains("done")) return;
     boot.classList.add("done");
+    setTimeout(function () { boot.classList.add("gone"); }, 700);
     try { sessionStorage.setItem("pt-cyber-boot", "1"); } catch (e) {}
     window.removeEventListener("keydown", endBoot);
     window.removeEventListener("pointerdown", endBoot);
   }
   // ?boot=0 skips the boot screen (screenshots, tests)
-  if (reduce || seen || /[?&]boot=0\b/.test(location.search)) boot.classList.add("done");
+  if (reduce || seen || /[?&]boot=0\b/.test(location.search)) boot.classList.add("done", "gone");
   else {
     window.addEventListener("keydown", endBoot);
     window.addEventListener("pointerdown", endBoot);
+    // SQL*Plus instance startup, as printed by 19c (SGA figures add up to the total)
+    var bd = nowParts(), parts = Math.round(Math.max(1500, Math.min(2800, innerWidth * innerHeight / 520)) / 100) / 10;
     var bootLines = [
-      ["", "PT-BIOS 26.1 · node PTRAVESSO-01 · monochrome"],
-      ["", "\ncrsctl start crs .................. "], ["ok", "[ OK ]"],
-      ["", "\nmounting ASM diskgroups +DATA +RECO "], ["ok", "[ OK ]"],
-      ["", "\nsrvctl start database -db PROD .... "], ["ok", "[ OK ]"],
-      ["", "\nbroker: PROD_SP ⇢ PROD_RJ ......... "], ["ok", "[ SYNC ]"],
-      ["", "\nobserver: fast-start failover ..... "], ["ok", "[ ARMED ]"],
-      ["", "\nrendering topology: 2.8k particles "], ["ok", "[ OK ]"],
+      ["", "SQL*Plus: Release 19.0.0.0.0 - Production on " + bd.banner + "\nVersion 19.24.0.0.0\n\nCopyright (c) 1982, 2024, Oracle.  All rights reserved.\n\nConnected to an idle instance.\n\n"],
+      ["hi", "SQL> startup"],
+      ["", "\nORACLE instance started.\n\nTotal System Global Area 1.6106E+10 bytes\nFixed Size                  18649384 bytes\nVariable Size             2449473536 bytes\nDatabase Buffers          1.3623E+10 bytes\nRedo Buffers                15196160 bytes\n"],
+      ["ok", "Database mounted.\nDatabase opened.\n\n"],
+      ["hi", "SQL> @topology"],
+      ["", "\nscenarios: data guard · rac · fsfo · rman · asm\nparticles: " + parts + "k  "],
+      ["bar", "[####################]"], ["ok", " [ OK ]"],
       ["hi", "\n\n> uplink established."]
     ];
     var bi = 0, bc = 0, span = null;
     (function bootTick() {
       if (boot.classList.contains("done")) return;
-      if (bi >= bootLines.length) { setTimeout(endBoot, 420); return; }
+      if (bi >= bootLines.length) { setTimeout(endBoot, 520); return; }
       var cls = bootLines[bi][0], txt = bootLines[bi][1];
       if (bc === 0) { span = document.createElement("span"); if (cls) span.className = cls; bootLog.appendChild(span); }
-      bc = Math.min(txt.length, bc + (cls === "ok" ? txt.length : 3));
+      bc = Math.min(txt.length, bc + (cls === "ok" ? txt.length : cls === "bar" ? 1 : 4));
       span.textContent = txt.slice(0, bc);
-      if (bc >= txt.length) { bi++; bc = 0; setTimeout(bootTick, cls === "ok" ? 80 : 10); } else setTimeout(bootTick, 8);
+      if (bc >= txt.length) { bi++; bc = 0; setTimeout(bootTick, cls === "ok" ? 160 : cls === "hi" ? 260 : 20); }
+      else setTimeout(bootTick, cls === "bar" ? 28 : 7);
     })();
   }
 
@@ -777,23 +1039,31 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     }
   };
   Builder.prototype.fill = function (x, y, z, g) { this.f.push([x, y, z]); this.fg.push(g); };
-  // stacked database cylinder, c = centre of the base
-  Builder.prototype.db = function (c, r, h, levels, g) {
-    var gap = 0.07, k, a;
+  // stacked database cylinder, c = centre of the base; lite = fewer points, for small or distant ones
+  // (the six RAC storage databases alone used to need more particles than a phone gets)
+  Builder.prototype.db = function (c, r, h, levels, g, lite) {
+    var gap = 0.07, k, a, seg = lite ? 20 : 36, nv = lite ? 6 : 8, nf = lite ? 16 : 70, nt = lite ? 10 : 40;
     for (var L = 0; L < levels; L++) {
       var y0 = c[1] + L * (h + gap), y1 = y0 + h;
-      this.ring([c[0], y0, c[2]], r, 36, g);
-      this.ring([c[0], y1, c[2]], r, 36, g);
-      for (k = 0; k < 8; k++) {
-        a = k / 8 * TAU + 0.2;
-        this.line([c[0] + Math.cos(a) * r, y0, c[2] + Math.sin(a) * r], [c[0] + Math.cos(a) * r, y1, c[2] + Math.sin(a) * r], 4, g);
+      this.ring([c[0], y0, c[2]], r, seg, g);
+      this.ring([c[0], y1, c[2]], r, seg, g);
+      for (k = 0; k < nv; k++) {
+        a = k / nv * TAU + 0.2;
+        this.line([c[0] + Math.cos(a) * r, y0, c[2] + Math.sin(a) * r], [c[0] + Math.cos(a) * r, y1, c[2] + Math.sin(a) * r], lite ? 3 : 4, g);
       }
-      for (k = 0; k < 70; k++) { a = Math.random() * TAU; this.fill(c[0] + Math.cos(a) * r, y0 + Math.random() * h, c[2] + Math.sin(a) * r, g); }
+      for (k = 0; k < nf; k++) { a = Math.random() * TAU; this.fill(c[0] + Math.cos(a) * r, y0 + Math.random() * h, c[2] + Math.sin(a) * r, g); }
     }
     var top = c[1] + levels * (h + gap) - gap;
-    this.ring([c[0], top, c[2]], r * 0.55, 22, g);
-    this.ring([c[0], top, c[2]], r * 0.25, 12, g);
-    for (k = 0; k < 40; k++) { var rr = Math.sqrt(Math.random()) * r; a = Math.random() * TAU; this.fill(c[0] + Math.cos(a) * rr, top, c[2] + Math.sin(a) * rr, g); }
+    this.ring([c[0], top, c[2]], r * 0.55, lite ? 12 : 22, g);
+    if (!lite) this.ring([c[0], top, c[2]], r * 0.25, 12, g);
+    for (k = 0; k < nt; k++) { var rr = Math.sqrt(Math.random()) * r; a = Math.random() * TAU; this.fill(c[0] + Math.cos(a) * rr, top, c[2] + Math.sin(a) * rr, g); }
+  };
+  // light cylinder: an ASM disk or a small device, c = centre of the base
+  Builder.prototype.disk = function (c, r, h, g) {
+    var k, a;
+    this.ring(c, r, 16, g); this.ring([c[0], c[1] + h, c[2]], r, 16, g);
+    for (k = 0; k < 4; k++) { a = k / 4 * TAU + 0.4; this.line([c[0] + Math.cos(a) * r, c[1], c[2] + Math.sin(a) * r], [c[0] + Math.cos(a) * r, c[1] + h, c[2] + Math.sin(a) * r], 3, g); }
+    for (k = 0; k < 14; k++) { a = Math.random() * TAU; this.fill(c[0] + Math.cos(a) * r, c[1] + Math.random() * h, c[2] + Math.sin(a) * r, g); }
   };
   // server / rack, c = centre
   Builder.prototype.box = function (c, w, h, d, g, units) {
@@ -828,11 +1098,13 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   function flow(name, dir, rate) { flows[name] = { dir: dir, rate: rate, acc: 0 }; }
   function stop(name) { delete flows[name]; }
   function grpSet(g, k, v) { (gstate[g] = gstate[g] || { scatter: 0, sc: 0, flicker: false }); gstate[g][k] = v; }
-  function jolt(ms) { glitchUntil = performance.now() + ms; glitchName(); }
+  function jolt(ms) { if (snap) return; glitchUntil = performance.now() + ms; glitchName(); }
 
   var SCENES = [
     {
       id: "DATA GUARD", dur: 17500,
+      marks: [[2300, "SHOW CONFIGURATION"], [7400, "SWITCHOVER"], [13000, "NEW PRIMARY"]],
+      focus: function () { return { p: st.swap ? [1.6, -1.0, 0] : [-1.6, -1.0, 0], r: 0.62 }; },
       build: function (b) {
         b.db([-1.6, -1.0, 0], 0.42, 0.3, 3, 1); b.box([-2.4, -0.45, -0.35], 0.42, 1.1, 0.42, 1, 7);
         b.ring([-1.6, -1.0, 0], 0.8, 44, 1, true);
@@ -872,10 +1144,12 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     },
     {
       id: "RAC", dur: 17500,
+      marks: [[6400, "HEARTBEAT LOST"], [8300, "EVICTION"], [12600, "REJOIN"]],
+      focus: function () { return { p: [0, -0.25, 0], r: 0.48 }; },
       build: function (b) {
         var n, x;
         for (n = 0; n < 3; n++) { x = -1.4 + n * 1.4; b.box([x, 0.2, 0], 0.52, 0.9, 0.5, 5 + n, 6); }
-        for (n = 0; n < 6; n++) b.db([-1.5 + n * 0.6, -1.0, -1.0], 0.2, 0.12, 2, 8);
+        for (n = 0; n < 6; n++) b.db([-1.5 + n * 0.6, -1.0, -1.0], 0.2, 0.12, 2, 8, true);
         for (n = 0; n < 3; n++) { x = -1.4 + n * 1.4; b.line([x, -0.25, -0.2], [x * 0.78, -0.69, -0.85], 8, 5 + n, true); }
         b.arc("ic01", [-1.4, 0.66, -0.12], [0, 0.66, -0.12], 0.3, 28, 9);
         b.arc("ic12", [0, 0.66, -0.12], [1.4, 0.66, -0.12], 0.3, 28, 9);
@@ -900,17 +1174,22 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
         [200, function () { sh("olsnodes -s"); }],
         [600, function () { out("rac01   Active", "rac02   Active", "rac03   Active"); }],
         [1600, function () { sh("tail -f $ORACLE_BASE/diag/crs/rac01/crs/trace/alert.log"); }],
-        [6400, function () { grpSet(7, "flicker", true); crs("OCSSD(4127)", "CRS-1612: Network communication with node rac03 (3) has been missing for 50% of the timeout interval.  If this persists, removal of this node from cluster will occur in 14.530 seconds"); }],
-        [7100, function () { crs("OCSSD(4127)", "CRS-1611: Network communication with node rac03 (3) has been missing for 75% of the timeout interval.  If this persists, removal of this node from cluster will occur in 6.520 seconds"); }],
-        [7700, function () { crs("OCSSD(4127)", "CRS-1610: Network communication with node rac03 (3) has been missing for 90% of the timeout interval.  If this persists, removal of this node from cluster will occur in 2.510 seconds"); }],
-        [8300, function () { st.evicted = true; grpSet(7, "flicker", false); grpSet(7, "scatter", 1); stop("c2"); stop("ic12"); stop("ic02"); flow("c0", 1, 4.5); flow("c1", 1, 4.5); jolt(420); crs("OCSSD(4127)", "CRS-1607: Node rac03 is being evicted in cluster incarnation 618273645; details at (:CSSNM00007:) in /u01/app/grid/diag/crs/rac01/crs/trace/ocssd.trc."); }],
-        [9600, function () { crs("OCSSD(4127)", "CRS-1601: CSSD Reconfiguration complete. Active nodes are rac01 rac02 ."); }],
-        [12600, function () { st.evicted = false; st.rejoin = true; grpSet(7, "scatter", 0); crs("OCSSD(4127)", "CRS-1601: CSSD Reconfiguration complete. Active nodes are rac01 rac02 rac03 ."); }],
+        // log times follow the cluster's clock (misscount 30 s), not the sped-up animation:
+        // 50% / 75% / 90% of the interval missed, then eviction when the countdown reaches zero
+        [6400, function () { st.warn = true; grpSet(7, "flicker", true); crs("OCSSD(4127)", "CRS-1612: Network communication with node rac03 (3) has been missing for 50% of the timeout interval.  If this persists, removal of this node from cluster will occur in 14.530 seconds", 0); }],
+        [7100, function () { crs("OCSSD(4127)", "CRS-1611: Network communication with node rac03 (3) has been missing for 75% of the timeout interval.  If this persists, removal of this node from cluster will occur in 7.520 seconds", 7.010); }],
+        [7700, function () { crs("OCSSD(4127)", "CRS-1610: Network communication with node rac03 (3) has been missing for 90% of the timeout interval.  If this persists, removal of this node from cluster will occur in 3.010 seconds", 11.520); }],
+        [8300, function () { st.warn = false; st.evicted = true; grpSet(7, "flicker", false); grpSet(7, "scatter", 1); stop("c2"); stop("ic12"); stop("ic02"); flow("c0", 1, 4.5); flow("c1", 1, 4.5); jolt(420); crs("OCSSD(4127)", "CRS-1607: Node rac03 is being evicted in cluster incarnation 618273645; details at (:CSSNM00007:) in /u01/app/grid/diag/crs/rac01/crs/trace/ocssd.trc.", 14.530); }],
+        [9600, function () { crs("OCSSD(4127)", "CRS-1601: CSSD Reconfiguration complete. Active nodes are rac01 rac02 .", 15.022); }],
+        // rac03 reboots and rejoins a few minutes later (compressed here)
+        [12600, function () { st.evicted = false; st.rejoin = true; grpSet(7, "scatter", 0); crs("OCSSD(4127)", "CRS-1601: CSSD Reconfiguration complete. Active nodes are rac01 rac02 rac03 .", 196.417); }],
         [14000, function () { flow("c0", 1, 3); flow("c1", 1, 3); flow("c2", 1, 3); flow("ic12", 0, 5); flow("ic02", 0, 3); }]
       ]
     },
     {
       id: "FSFO", dur: 18500,
+      marks: [[3600, "OBSERVER"], [6200, "PRIMARY LOST"], [8900, "FAILOVER"], [13600, "REINSTATE"]],
+      focus: function () { return { p: st.failed ? [1.9, -1.0, 0] : [-1.9, -1.0, 0], r: 0.62 }; },
       build: function (b) {
         b.db([-1.9, -1.0, 0], 0.42, 0.3, 3, 1); b.ring([-1.9, -1.0, 0], 0.78, 44, 1, true);
         b.db([1.9, -1.0, 0], 0.42, 0.3, 3, 2); b.ring([1.9, -1.0, 0], 0.78, 44, 2, true);
@@ -935,19 +1214,127 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
         [600, function () { dg("CONNECT sysdg@PROD_SP;"); out("Password:"); }],
         [1100, function () { out("Connected to \"PROD_SP\"", "Connected as SYSDG."); }],
         [1800, function () { dg("SHOW FAST_START FAILOVER;"); }],
-        [2200, function () { out("Fast-Start Failover: Enabled in Zero Data Loss Mode", "  Threshold:          30 seconds", "  Active Target:      PROD_RJ", "  Observer:           obs01"); }],
+        [2200, function () { out("Fast-Start Failover: Enabled in Zero Data Loss Mode", "  Protection Mode:    MaxAvailability", "  Lag Limit:          0 seconds", "  Threshold:          30 seconds", "  Active Target:      PROD_RJ", "  Observer:           obs01"); }],
+        // START OBSERVER in the foreground keeps the session and prints the observer's messages here
         [3600, function () { dg("START OBSERVER;"); }],
         [4000, function () { out("Observer started"); }],
         // the primary site is lost: no output yet, the observer only counts down FastStartFailoverThreshold
         [6200, function () { st.down = true; grpSet(1, "scatter", 1.2); stop("pfs"); stop("fss"); stop("hbP"); jolt(520); st.count = 30; }],
         [6900, function () { st.count = 20; }], [7600, function () { st.count = 10; }], [8300, function () { st.count = 0; }],
-        [8900, function () { st.count = null; grpSet(2, "flicker", true); out("Performing failover NOW, please wait..."); }],
+        [8900, function () { st.count = null; grpSet(2, "flicker", true); out("Initiating Fast-Start Failover to database \"PROD_RJ\"...", "Performing failover NOW, please wait..."); }],
         [10800, function () { st.failed = true; grpSet(2, "flicker", false); jolt(300); out("Failover succeeded, new primary is \"PROD_RJ\""); }],
-        [13600, function () { st.down = false; st.reinstated = true; grpSet(1, "scatter", 0); out("Reinstating database \"PROD_SP\", please wait..."); }],
+        // the old primary comes back; FastStartFailoverAutoReinstate (TRUE by default) lets the observer reinstate it
+        [13600, function () { st.down = false; st.reinstated = true; grpSet(1, "scatter", 0); out("Initiating reinstatement for database \"PROD_SP\"...", "Reinstating database \"PROD_SP\", please wait..."); }],
         [15400, function () { flow("sp", 1, 10); flow("hbP", 1, 1.2); out("Reinstatement of database \"PROD_SP\" succeeded"); }]
+      ]
+    },
+    /* RMAN and ASM: output in the documented RMAN / SQL*Plus formats; identifiers (DBID, file and
+       incarnation numbers) are illustrative, dates and tags come from the visitor's clock (São Paulo). */
+    {
+      id: "RMAN", dur: 18500,
+      marks: [[1500, "BACKUP"], [9300, "AUTOBACKUP"], [10600, "RESTORE VALIDATE"], [14300, "VALIDATED"]],
+      focus: function () { return { p: [-1.8, -1.0, 0], r: 0.62 }; },
+      build: function (b) {
+        var k, a;
+        b.db([-1.8, -1.0, 0], 0.42, 0.3, 3, 1); b.ring([-1.8, -1.0, 0], 0.78, 44, 1, true);
+        for (k = 0; k < 5; k++) { a = k / 5 * TAU + 0.3; b.disk([1.7 + Math.cos(a) * 0.42, -1.0, Math.sin(a) * 0.42], 0.13, 0.12, 11); }
+        b.ring([1.7, -1.0, 0], 0.78, 44, 11, true);
+        for (k = 0; k < 3; k++) b.box([1.7, -0.42 + k * 0.34, 0], 0.72, 0.2, 0.42, 12 + k, 3);
+        b.arc("ch1", [-1.38, -0.12, -0.16], [1.34, -0.42, -0.08], 0.9, 60, 0);
+        b.arc("ch2", [-1.38, -0.04, 0], [1.34, -0.08, 0], 1.0, 60, 0);
+        b.arc("ch3", [-1.38, 0.04, 0.16], [1.34, 0.26, 0.08], 1.1, 60, 0);
+      },
+      labels: [
+        { a: [-1.8, 0.1, 0], dir: "up", text: function () { return ["PRIMARY · PROD", st.validating ? "RESTORE VALIDATE · READ ONLY" : st.backup ? "INCREMENTAL LEVEL 1 · 3 CHANNELS" : "SCN " + fmtScn(scn)]; } },
+        { a: [1.7, 0.38, 0], dir: "up", text: function () { return ["+RECO · BACKUPSET", (st.pieces || 0) + "/3 PIECES" + (st.validated ? " · VALIDATED" : st.validating ? " · VALIDATING" : "")]; } },
+        { a: [1.7, -1.0, -0.78], dir: "down", text: function () { return ["FAST RECOVERY AREA", "+RECO · 5 DISKS"]; } }
+      ],
+      start: function () { for (var k = 0; k < 3; k++) { grpSet(12 + k, "scatter", 1); gstate[12 + k].sc = 1; } },
+      prompt: "[oracle@prod01 ~]$", firstCmd: "rman target /",
+      events: [
+        [200, function () { sh("rman target /"); st.d = nowParts(); }],
+        [500, function () { out("Recovery Manager: Release 19.0.0.0.0 - Production on " + st.d.banner, "Version 19.24.0.0.0"); }],
+        [900, function () { out("connected to target database: PROD (DBID=1612844502)"); }],
+        [1500, function () { rman("BACKUP INCREMENTAL LEVEL 1 DATABASE;"); }],
+        [1900, function () { out("Starting backup at " + st.d.rd, "allocated channel: ORA_DISK_1", "channel ORA_DISK_1: SID=1144 device type=DISK", "allocated channel: ORA_DISK_2", "channel ORA_DISK_2: SID=1283 device type=DISK", "allocated channel: ORA_DISK_3", "channel ORA_DISK_3: SID=1422 device type=DISK"); }],
+        [2600, function () { st.backup = true; flow("ch1", 1, 9); flow("ch2", 1, 9); flow("ch3", 1, 9); datafileSet(1, "00001", "system.257.1153468829"); }],
+        [3300, function () { datafileSet(2, "00003", "sysaux.258.1153468863"); }],
+        [4000, function () { datafileSet(3, "00004", "undotbs1.259.1153468889"); }],
+        [6200, function () { piece(1); }], [7300, function () { piece(2); }], [8400, function () { piece(3); }],
+        [9300, function () { st.backup = false; out("Finished backup at " + st.d.rd, "Starting Control File and SPFILE Autobackup at " + st.d.rd, "piece handle=+RECO/PROD/AUTOBACKUP/" + st.d.dir + "/s_1218338121.290.1218338123 comment=NONE", "Finished Control File and SPFILE Autobackup at " + st.d.rd); }],
+        [10600, function () { rman("RESTORE DATABASE VALIDATE;"); }],
+        [11000, function () {
+          st.validating = true; flow("ch1", -1, 6); flow("ch2", -1, 6); flow("ch3", -1, 6);
+          for (var k = 0; k < 3; k++) grpSet(12 + k, "flicker", true);
+          out("Starting restore at " + st.d.rd, "using channel ORA_DISK_1", "using channel ORA_DISK_2", "using channel ORA_DISK_3");
+        }],
+        [11800, function () { out("channel ORA_DISK_1: starting validation of datafile backup set", "channel ORA_DISK_1: reading from backup piece " + handle(1)); }],
+        [13400, function () { grpSet(12, "flicker", false); out("channel ORA_DISK_1: piece handle=" + handle(1) + " tag=" + st.d.tag, "channel ORA_DISK_1: restored backup piece 1", "channel ORA_DISK_1: validation complete, elapsed time: 00:00:03"); }],
+        [14300, function () { grpSet(13, "flicker", false); grpSet(14, "flicker", false); stop("ch1"); stop("ch2"); stop("ch3"); st.validating = false; st.validated = true; out("Finished restore at " + st.d.rd); }]
+      ]
+    },
+    {
+      id: "ASM", dur: 18500,
+      marks: [[3800, "READ ERRORS"], [5600, "DROP DISK"], [11000, "REBALANCE DONE"], [12400, "ADD DISK"], [16200, "VERIFY"]],
+      focus: function () { return { p: [0, -1.0, 0], r: 0.5 }; },
+      build: function (b) {
+        var k, a, R = 1.65, P = [];
+        for (k = 0; k < 6; k++) { a = (k * 60 + 30) * Math.PI / 180; P.push([Math.cos(a) * R, -1.0, Math.sin(a) * R]); b.disk(P[k], 0.25, 0.22, 20 + k); }
+        b.ring([0, -1.0, 0], R, 60, 26, true);
+        b.box([0, -0.48, 0], 0.56, 1.04, 0.5, 27, 6);
+        for (k = 0; k < 6; k++) b.arc("a" + k, [P[k][0], -0.78, P[k][2]], [P[(k + 1) % 6][0], -0.78, P[(k + 1) % 6][2]], 0.3, 28, 26);
+        for (k = 0; k < 6; k++) b.arc("s" + k, [0, 0.04, 0], [P[k][0], -0.78, P[k][2]], 0.25, 24, 27);
+        b.db([0, -1.0, 2.9], 0.3, 0.22, 3, 1, true);
+      },
+      labels: [
+        { a: [0, 0.04, 0], dir: "up", text: function () { return ["+ASM1 · DISKGROUP DATA", st.rebal ? "REBALANCE · POWER 8 · " + rebalPct() + "%" : st.added ? "MOUNTED · 6 DISKS" : st.dropped ? "MOUNTED · 5 DISKS" : "MOUNTED · NORMAL REDUNDANCY"]; } },
+        { a: [0, -1.0, -1.65], dir: "down", text: function () { return st.added ? ["DATA06 · AFD:DATA06", "ADDED · ONLINE"] : ["DATA_0004", st.rebal ? "DROPPING · REBALANCE" : st.dropped ? "DROPPED" : st.failing ? "ONLINE · READ_ERRS 37" : "ONLINE"]; } },
+        { a: [0.3, 0.0, 2.9], dir: "right", text: function () { return ["PROD · CLIENT DATABASE", "+DATA · +RECO"]; } }
+      ],
+      start: function () { for (var k = 0; k < 6; k++) flow("s" + k, 0, 1.4); },
+      prompt: "[grid@rac01 ~]$", firstCmd: "sqlplus / as sysasm",
+      events: [
+        [200, function () { sh("sqlplus / as sysasm"); }],
+        [600, function () { out("Connected to:", "Oracle Database 19c Enterprise Edition Release 19.0.0.0.0 - Production", "Version 19.24.0.0.0"); }],
+        // the _STAT views read cached data; the plain views rediscover disks on every query
+        [1400, function () { sql("SELECT name, state, type, total_mb, free_mb FROM v$asm_diskgroup_stat;"); }],
+        [1800, function () { out("NAME                           STATE       TYPE     TOTAL_MB    FREE_MB", "------------------------------ ----------- ------ ---------- ----------", "DATA                           MOUNTED     NORMAL    6291456    2412544", "RECO                           MOUNTED     NORMAL    2097152    1310720"); }],
+        [3800, function () { st.failing = true; grpSet(24, "flicker", true); sql("SELECT name, mode_status, read_errs, write_errs FROM v$asm_disk_stat WHERE read_errs > 0;"); }],
+        [4300, function () { out("NAME                           MODE_ST  READ_ERRS WRITE_ERRS", "------------------------------ ------- ---------- ----------", "DATA_0004                      ONLINE          37          0"); }],
+        [5600, function () { sql("ALTER DISKGROUP data DROP DISK data_0004 REBALANCE POWER 8;"); }],
+        [6100, function () {
+          out("Diskgroup altered."); st.failing = false; st.dropped = true; st.rebal = true; st.rebalAt = performance.now();
+          grpSet(24, "flicker", false); grpSet(24, "scatter", 1.2); stop("s4"); jolt(320);
+          [0, 1, 2, 5].forEach(function (k) { flow("a" + k, 0, 7); });
+        }],
+        // a dropped disk stays DROPPING while its data moves to the others, then leaves the group
+        [6800, function () { sql("SELECT name, state FROM v$asm_disk_stat WHERE name = 'DATA_0004';"); }],
+        [7100, function () { out("NAME                           STATE", "------------------------------ --------", "DATA_0004                      DROPPING"); }],
+        [8000, function () { sql("SELECT pass, state, power, est_minutes FROM v$asm_operation;"); }],
+        [8300, function () { out("PASS      STAT      POWER EST_MINUTES", "--------- ---- ---------- -----------", "RESYNC    DONE          8           0", "REBALANCE RUN           8           3", "COMPACT   WAIT          8           0"); }],
+        [11000, function () { st.rebal = false; ["a0", "a1", "a2", "a5"].forEach(stop); sql("SELECT pass, state, power, est_minutes FROM v$asm_operation;"); }],
+        [11300, function () { out("no rows selected"); }],
+        // with ASM Filter Driver the disk label becomes the disk name, so no NAME clause
+        [12400, function () { sql("ALTER DISKGROUP data ADD DISK 'AFD:DATA06' REBALANCE POWER 8;"); }],
+        [12900, function () { out("Diskgroup altered."); st.added = true; st.rebal2 = true; grpSet(24, "scatter", 0); flow("a3", 1, 9); flow("a4", -1, 9); flow("s4", 0, 1.4); jolt(260); }],
+        [16200, function () { st.rebal2 = false; stop("a3"); stop("a4"); sql("SELECT name, mode_status, state FROM v$asm_disk_stat WHERE name = 'DATA06';"); }],
+        [16600, function () { out("NAME                           MODE_ST STATE", "------------------------------ ------- --------", "DATA06                         ONLINE  NORMAL"); }]
       ]
     }
   ];
+  function piece(n) {
+    var ch = "ORA_DISK_" + n;
+    grpSet(11 + n, "scatter", 0); st.pieces = n; stop("ch" + n);
+    out("channel " + ch + ": finished piece 1 at " + st.d.rd, "piece handle=" + handle(n) + " tag=" + st.d.tag + " comment=NONE", "channel " + ch + ": backup set complete, elapsed time: 00:00:0" + (3 + n));
+  }
+  function datafileSet(n, fno, file) {
+    var ch = "channel ORA_DISK_" + n + ": ";
+    out(ch + "starting incremental level 1 datafile backup set", ch + "specifying datafile(s) in backup set",
+        "input datafile file number=" + fno + " name=+DATA/PROD/DATAFILE/" + file, ch + "starting piece 1 at " + st.d.rd);
+  }
+  // ASM keeps Oracle Managed Files names in lower case; the tag= field is upper case
+  function handle(n) { return "+RECO/PROD/BACKUPSET/" + st.d.dir + "/nnndn1_" + st.d.tag.toLowerCase() + "_0." + (286 + n) + "." + (1218338105 + n * 9); }
+  function rebalPct() { return Math.min(99, Math.max(0, ((performance.now() - (st.rebalAt || 0)) * SPEED / 4900) * 100 | 0)); }
 
   /* ---- static scenery: floor grid and a far skyline of data halls ---- */
   function buildEnv() {
@@ -987,8 +1374,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       px[i] = rand(-4, 4); py[i] = rand(-1, 3); pz[i] = rand(-3, 3);
       jx[i] = rand(-1, 1); jy[i] = rand(-0.4, 1.4); jz[i] = rand(-1, 1);
     }
-    built = SCENES.map(function (s) { var b = new Builder(); s.build(b); return b; });
   }
+  // the scenes are built once; the particle budget never drops below what the largest one needs,
+  // so a small screen gets every structure (the RAC storage row used to lose its last disks)
+  built = SCENES.map(function (s) { var b = new Builder(); s.build(b); return b; });
+  var NEED = built.reduce(function (m, b) { return Math.max(m, b.p.length + b.f.length); }, 0) + 150;
 
   function enter(k) {
     si = (k + SCENES.length) % SCENES.length;
@@ -1005,13 +1395,35 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     document.getElementById("scene-name").textContent = s.id;
     document.querySelectorAll(".tabs button").forEach(function (bt) { bt.setAttribute("aria-pressed", String(+bt.getAttribute("data-scene") === si)); });
     termClear(s.prompt, s.firstCmd);
+    // timeline ticks for this scenario's key events
+    tlEl.querySelectorAll(".mk").forEach(function (m) { m.remove(); });
+    tlMarks = s.marks.map(function (mk) {
+      var e = document.createElement("span");
+      e.className = "mk"; e.style.left = (mk[0] / s.dur * 100) + "%"; e.title = mk[1];
+      tlEl.insertBefore(e, tlPh);
+      return { at: mk[0], label: mk[1], el: e, past: false };
+    });
+    nextText = ""; tlW = tlEl.clientWidth;
     jolt(300);
   }
+  var tlEl = document.getElementById("tl"), tlPh = document.getElementById("tl-ph"), tlNext = document.getElementById("tl-next"), tlMarks = [], nextText = "", hudT = 0, hudOn = true, tlW = 0;
+  function seek(ms) {
+    enter(si);
+    sceneAt -= ms / SPEED;
+    for (var i = 0; i < M; i++) { px[i] = tx[i]; py[i] = ty[i]; pz[i] = tz[i]; }
+  }
+  tlEl.addEventListener("click", function (ev) {
+    var r = tlEl.getBoundingClientRect();
+    seek(Math.max(0, Math.min(0.98, (ev.clientX - r.left) / r.width)) * SCENES[si].dur);
+  });
 
   /* ---- terminal panel ----
-     Every line is real output: DGMGRL text as printed in the Oracle Data Guard Broker 19c
-     command reference, and Oracle Clusterware alert log messages CRS-1601/1607/1610/1611/1612
-     filled in from their documented templates. Nothing is invented. */
+     Checked against Oracle 19c documentation (30/11/2026): DGMGRL text from the Data Guard Broker
+     command reference (CONNECT, SWITCHOVER, FAILOVER, REINSTATE, START OBSERVER examples); CRS-1601/
+     1607/1610/1611/1612 from the Oracle error reference; RESTORE ... VALIDATE lines from the RMAN
+     reference example; ASM views, columns and values from the Database Reference. The observer's two
+     "Initiating ..." lines come from observer logs, not from a documentation page. Identifiers (DBID,
+     SID, file numbers, incarnation, SCN) are illustrative; dates follow the visitor's clock. */
   var logEl = document.getElementById("log"), titleEl = document.getElementById("term-title"), termPrompt = "";
   function termClear(prompt, firstCmd) {
     termPrompt = prompt;
@@ -1028,13 +1440,18 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   // a shell command: echoed with the prompt and shown in the title bar while it runs
   function sh(cmd) { termLine(termPrompt + " " + cmd, true); titleEl.textContent = termPrompt + " " + cmd; }
   function dg(cmd) { termLine("DGMGRL> " + cmd, true); }
+  function sql(cmd) { termLine("SQL> " + cmd, true); }
+  function rman(cmd) { termLine("RMAN> " + cmd, true); }
   function out() { for (var i = 0; i < arguments.length; i++) termLine(arguments[i], false); }
   // Clusterware alert log timestamp, São Paulo local time
   var dfmt = null;
   try { dfmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" }); } catch (e) {}
-  function crs(proc, msg) {
-    var d = new Date(), day = dfmt ? dfmt.format(d) : d.toISOString().slice(0, 10);
-    out(day + " " + hhmmss() + "." + ("00" + d.getMilliseconds()).slice(-3) + " [" + proc + "]" + msg);
+  // at = seconds after the first line of this scenario's log, on the cluster's own clock
+  function crs(proc, msg, at) {
+    if (st.crs0 == null) st.crs0 = Date.now();
+    var d = new Date(st.crs0 + (at || 0) * 1000), day = dfmt ? dfmt.format(d) : d.toISOString().slice(0, 10);
+    var hms = fmt ? fmt.format(d) : d.toTimeString().slice(0, 8);
+    out(day + " " + hms + "." + ("00" + d.getMilliseconds()).slice(-3) + " [" + proc + "]" + msg);
   }
 
   /* ---- layout ---- */
@@ -1046,15 +1463,17 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     hero = W >= 1100;
     if (hero) {
       var left = Math.max(W * 0.04, 32) + 42 * 16 + 24;
-      CX = left + (W - left) * 0.47; CY = H * 0.47;
+      CX = left + (W - left) * 0.47; CY = H * 0.5;
       SC = Math.min((W - left) * 0.145, H * 0.19);
     } else {
       CX = W * 0.5; CY = H * 0.42;
       SC = Math.min(W * 0.19, H * 0.18);
     }
     DIM = hero ? 1 : 0.5;
+    hudOn = W > 1000 && H > 640;   // same breakpoint that hides the HUD panels
+    tlW = tlEl.clientWidth;
     showLabels = W >= 700;
-    var want = Math.round(Math.max(1500, Math.min(2800, (W * H) / 520)));
+    var want = Math.max(NEED, Math.round(Math.min(2800, (W * H) / 520)));
     if (want !== M) { var cur = si; alloc(want); enter(cur); }
   }
 
@@ -1075,7 +1494,14 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
   }
 
-  var NB = 5, bucketsL = [], bucketsP = [];
+  var NB = 5, bucketsL = [], bucketsP = [], hl = [], focusPos = null, focusR = 0;
+  // soft glow sprite for packet heads and traced routes
+  var glow = document.createElement("canvas"); glow.width = glow.height = 64;
+  (function () {
+    var g = glow.getContext("2d"), rg = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    rg.addColorStop(0, "rgba(242,242,238,0.95)"); rg.addColorStop(0.22, "rgba(242,242,238,0.32)"); rg.addColorStop(1, "rgba(242,242,238,0)");
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  })();
   for (var bb = 0; bb < NB; bb++) { bucketsL.push([]); bucketsP.push([]); }
 
   var lastT = 0, frames = 0, fpsT = 0, fps = 0;
@@ -1085,7 +1511,7 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     var ms = lastT ? Math.min(400, t - lastT) : 16.667;
     var dt = Math.min(3, ms / 16.667);
     // time-based easing: the same convergence speed at 10 fps or 144 fps
-    function ez(tau) { return 1 - Math.exp(-ms * SPEED / tau); }
+    function ez(tau) { return snap ? 1 : 1 - Math.exp(-ms * SPEED / tau); }
     lastT = t;
     var dts = ms / 1000 * SPEED;
     var s = SCENES[si], age = (t - sceneAt) * SPEED, i, b;
@@ -1097,15 +1523,30 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       fpsEl.textContent = fps; redoEl.textContent = redoRate; lagEl.textContent = (st.lag || 0) + "s";
     }
     scn += dts * 420;
-    scnEl.textContent = fmtScn(scn);
-    barEl.style.width = Math.min(100, age / s.dur * 100).toFixed(1) + "%";
+    // HUD text and timeline: about 10 times a second, and only transforms, so the page never
+    // has to lay itself out again while the scene animates
+    if (t - hudT > 100 && hudOn) {
+      hudT = t;
+      scnEl.textContent = fmtScn(scn);
+      var frac = Math.min(1, age / s.dur);
+      barEl.style.transform = "scaleX(" + frac.toFixed(4) + ")"; tlPh.style.transform = "translateX(" + (frac * tlW).toFixed(1) + "px)";
+      var nx = null;
+      for (var mi = 0; mi < tlMarks.length; mi++) {
+        var mk = tlMarks[mi], past = age >= mk.at;
+        if (past !== mk.past) { mk.past = past; mk.el.classList.toggle("past", past); }
+        if (!past && !nx) nx = mk;
+      }
+      var nt = nx ? copy[lang].next + ": <b>" + nx.label + "</b> · " + Math.ceil(Math.max(0, (nx.at - age) / 1000)) + "s"
+                  : copy[lang].done + " " + Math.ceil(Math.max(0, (s.dur - age) / 1000)) + "s";
+      if (nt !== nextText) { nextText = nt; tlNext.innerHTML = nt; }
+    }
 
     while (evIdx < s.events.length && age >= s.events[evIdx][0]) { s.events[evIdx][1](); evIdx++; }
     if (age > s.dur) { enter(si + 1); return requestAnimationFrame(step); }
 
     /* camera: slow drift, steered by the pointer */
-    cam.yawT = -0.3 + Math.sin(t * 0.00011) * 0.45 + (mouse.active ? mouse.nx * 0.5 : 0);
-    cam.pitchT = 0.34 + Math.sin(t * 0.00007) * 0.06 + (mouse.active ? mouse.ny * 0.18 : 0);
+    cam.yawT = -0.3 + Math.sin(t * 0.00011) * 0.45 + (mouse.active ? mouse.nx * 0.5 : 0) + touchCam.yaw;
+    cam.pitchT = 0.34 + Math.sin(t * 0.00007) * 0.06 + (mouse.active ? mouse.ny * 0.18 : 0) + touchCam.pitch;
     cam.yaw += (cam.yawT - cam.yaw) * ez(550);
     cam.pitch += (cam.pitchT - cam.pitch) * ez(550);
     cyw = Math.cos(cam.yaw); syw = Math.sin(cam.yaw); cpt = Math.cos(cam.pitch); spt = Math.sin(cam.pitch);
@@ -1127,6 +1568,11 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
     /* group states ease */
     for (var g in gstate) { var gs = gstate[g]; gs.sc += (gs.scatter - gs.sc) * ez(330); }
 
+    /* scan plane: every 9 s a horizontal slice sweeps up through the scene and lights what it crosses */
+    var scanY = null, scanPh = (t % 9000) / 2600;
+    if (!reduce && scanPh < 1) scanY = -1.05 + scanPh * 3.1;
+    hl.length = 0;
+
     /* particles */
     for (b = 0; b < NB; b++) { bucketsL[b].length = 0; bucketsP[b].length = 0; }
     var ease = ez(260), mx = mouse.x, my = mouse.y;
@@ -1143,6 +1589,7 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       dp[i] = d;
       if (gsi && gsi.flicker && Math.random() < 0.45) vis[i] = 0;
       if (!vis[i]) continue;
+      if (scanY !== null && gi >= 0 && Math.abs(py[i] - scanY) < 0.045) hl.push(i);
       b = Math.min(NB - 1, d * NB | 0);
       bucketsP[b].push(i);
       if (lnk[i] && i + 1 < M && ok[i] && ok[i + 1] && vis[i + 1] !== 0) bucketsL[b].push(i);
@@ -1162,6 +1609,45 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       ctx.fillStyle = "rgba(242,242,238," + (0.22 + b * 0.17).toFixed(3) + ")";
       var sz = 0.8 + b * 0.35;
       for (q = 0; q < P.length; q++) { i = P[q]; ctx.fillRect(sx[i] - sz / 2, sy[i] - sz / 2, grp[i] < 0 ? sz * 0.7 : sz, grp[i] < 0 ? sz * 0.7 : sz); }
+    }
+
+    /* scan plane: outline of the slice and the particles it crosses */
+    if (scanY !== null) {
+      var sa = Math.sin(scanPh * Math.PI);
+      ctx.strokeStyle = "rgba(242,242,238," + (0.16 * sa).toFixed(3) + ")"; ctx.lineWidth = 1; ctx.beginPath();
+      var SQ = [[-3.2, -2.6], [3.2, -2.6], [3.2, 2.6], [-3.2, 2.6], [-3.2, -2.6]];
+      for (var sq = 0; sq < 4; sq++) {
+        if (!proj(SQ[sq][0], scanY, SQ[sq][1], tmp) || !proj(SQ[sq + 1][0], scanY, SQ[sq + 1][1], tmp2)) continue;
+        ctx.moveTo(tmp[0], tmp[1]); ctx.lineTo(tmp2[0], tmp2[1]);
+      }
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      for (q = 0; q < hl.length; q++) { i = hl[q]; ctx.fillRect(sx[i] - 1.3, sy[i] - 1.3, 2.6, 2.6); }
+    }
+
+    /* focus ring: a rotating dashed ring under the current primary, eased when the role moves */
+    var fo = s.focus ? s.focus() : null;
+    if (fo) {
+      var fe = ez(420);
+      if (!focusPos) focusPos = fo.p.slice(), focusR = fo.r;
+      focusPos[0] += (fo.p[0] - focusPos[0]) * fe; focusPos[1] += (fo.p[1] - focusPos[1]) * fe; focusPos[2] += (fo.p[2] - focusPos[2]) * fe;
+      focusR += (fo.r - focusR) * fe;
+      if (age > 1200) {
+        var NS = 72, rot2 = Math.floor(t * 0.012) % 9, R2 = focusR * 1.55;
+        ctx.strokeStyle = "rgba(242,242,238,0.5)"; ctx.lineWidth = 1; ctx.beginPath();
+        for (var k5 = 0; k5 < NS; k5++) {
+          if ((k5 + rot2) % 9 > 4) continue;
+          var a1 = k5 / NS * TAU, a2 = (k5 + 1) / NS * TAU;
+          if (!proj(focusPos[0] + Math.cos(a1) * R2, focusPos[1], focusPos[2] + Math.sin(a1) * R2, tmp) || !proj(focusPos[0] + Math.cos(a2) * R2, focusPos[1], focusPos[2] + Math.sin(a2) * R2, tmp2)) continue;
+          ctx.moveTo(tmp[0], tmp[1]); ctx.lineTo(tmp2[0], tmp2[1]);
+        }
+        for (var k7 = 0; k7 < 4; k7++) {   // four ticks pointing in
+          var a7 = k7 * Math.PI / 2 + t * 0.0004;
+          if (!proj(focusPos[0] + Math.cos(a7) * R2 * 1.12, focusPos[1], focusPos[2] + Math.sin(a7) * R2 * 1.12, tmp) || !proj(focusPos[0] + Math.cos(a7) * R2 * 0.9, focusPos[1], focusPos[2] + Math.sin(a7) * R2 * 0.9, tmp2)) continue;
+          ctx.moveTo(tmp[0], tmp[1]); ctx.lineTo(tmp2[0], tmp2[1]);
+        }
+        ctx.stroke();
+      }
     }
 
     /* cursor scan: particles near the pointer light up and wire to it */
@@ -1198,6 +1684,7 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
       ctx.strokeStyle = big ? "rgba(242,242,238,0.85)" : "rgba(242,242,238,0.4)";
       ctx.lineWidth = big ? 2 : 1;
       ctx.beginPath(); ctx.moveTo(tmp2[0], tmp2[1]); ctx.lineTo(tmp[0], tmp[1]); ctx.stroke();
+      if (big) { ctx.globalAlpha = DIM * 0.6; ctx.drawImage(glow, tmp[0] - 13, tmp[1] - 13, 26, 26); ctx.globalAlpha = DIM; }
       ctx.fillStyle = "#ffffff";
       var ps = big ? 3.5 : 2;
       ctx.fillRect(tmp[0] - ps / 2, tmp[1] - ps / 2, ps, ps);
@@ -1230,6 +1717,38 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
         ctx.fillStyle = "#a3a39e"; ctx.fillText(lines[1], bx + 9, by + 25);
       });
       ctx.globalAlpha = DIM;
+    }
+
+    /* traced route: hovering a link draws a path from its row to the current primary, with packets on it */
+    if (hoverRow && hero && focusPos) {
+      var rc = hoverRect || (hoverRect = hoverRow.getBoundingClientRect());   // measured once, not every frame
+      if (rc.bottom > 0 && rc.top < H && proj(focusPos[0], focusPos[1] + 0.55, focusPos[2], tmp)) {
+        var x0 = rc.right + 14, y0 = rc.top + rc.height / 2, x1 = x0 + 40, ex3 = tmp[0], ey3 = tmp[1];
+        var segA = 40, segB = Math.max(1, Math.sqrt((ex3 - x1) * (ex3 - x1) + (ey3 - y0) * (ey3 - y0))), tot = segA + segB;
+        var routeAt = function (u) { var dd = u * tot; return dd <= segA ? [x0 + dd, y0] : [x1 + (ex3 - x1) * (dd - segA) / segB, y0 + (ey3 - y0) * (dd - segA) / segB]; };
+        var grow = Math.min(1, (t - hoverAt) / 380), endP = routeAt(grow);
+        ctx.globalAlpha = 1; ctx.lineWidth = 1; ctx.strokeStyle = "rgba(242,242,238,0.75)";
+        ctx.setLineDash([5, 5]); ctx.lineDashOffset = -t * 0.04;
+        ctx.beginPath(); ctx.moveTo(x0, y0); if (grow * tot > segA) ctx.lineTo(x1, y0); ctx.lineTo(endP[0], endP[1]); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = "#f2f2ee"; ctx.fillRect(x0 - 3, y0 - 3, 6, 6);
+        if (grow >= 1) {
+          for (var k6 = 0; k6 < 3; k6++) {
+            var q6 = routeAt((t * 0.0008 + k6 / 3) % 1);
+            ctx.globalAlpha = 0.7; ctx.drawImage(glow, q6[0] - 11, q6[1] - 11, 22, 22); ctx.globalAlpha = 1;
+            ctx.fillRect(q6[0] - 1.5, q6[1] - 1.5, 3, 3);
+          }
+          var bs = 15 + Math.sin(t * 0.006) * 2;
+          ctx.strokeStyle = "#f2f2ee"; ctx.beginPath();
+          for (var k8 = 0; k8 < 4; k8++) {
+            var cxs = k8 === 1 || k8 === 2 ? 1 : -1, cys = k8 >= 2 ? 1 : -1, bx2 = ex3 + cxs * bs, by2 = ey3 + cys * bs;
+            ctx.moveTo(bx2, by2 - cys * 6); ctx.lineTo(bx2, by2); ctx.lineTo(bx2 - cxs * 6, by2);
+          }
+          ctx.stroke();
+          ctx.font = "500 10px 'JetBrains Mono', Consolas, monospace"; ctx.textBaseline = "middle";
+          ctx.fillText("ROUTE " + hoverRow.getAttribute("data-route") + " · OK", ex3 + bs + 8, ey3 - bs);
+        }
+      }
     }
 
     /* reticle */
@@ -1268,21 +1787,50 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
 
   var waves = [];
   var fine = window.matchMedia("(pointer: fine)").matches;
+  var hoverRow = null, hoverAt = 0, hoverRect = null;
+  window.addEventListener("scroll", function () { hoverRect = null; }, { passive: true });
+  window.addEventListener("resize", function () { hoverRect = null; });
+  document.querySelectorAll("a.row").forEach(function (r) {
+    try { r.setAttribute("data-route", new URL(r.href).hostname.replace(/^www\./, "").toUpperCase() + ":443"); } catch (e) { r.setAttribute("data-route", "LINK"); }
+    function on() { hoverRow = r; hoverAt = performance.now(); hoverRect = null; }
+    function off() { if (hoverRow === r) { hoverRow = null; hoverRect = null; } }
+    r.addEventListener("pointerenter", on); r.addEventListener("focus", on);
+    r.addEventListener("pointerleave", off); r.addEventListener("blur", off);
+  });
+  // ?trace=1 shows the traced route of the first link without hovering (screenshots, tests)
+  if (/[?&]trace=1(&|$)/.test(location.search)) hoverRow = document.querySelector("a.row");
+  /* pointer: a mouse steers the camera by hovering and switches scenario on click. A finger drags
+     sideways to orbit (the angle stays where it is left) and only a short tap switches scenario;
+     vertical drags still scroll the page (touch-action: pan-y on body). */
+  var touchCam = { yaw: 0, pitch: 0 }, drag = null;
+  function onBackground(ev) { return !(ev.target.closest && ev.target.closest("a, button, .row, .console, .hud, .ash, .qtabs")); }
+  function nextScene(x, y) { waves.push({ x: x, y: y, r: 4, a: 0.9 }); enter(si + 1); }
   window.addEventListener("pointermove", function (ev) {
-    mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.active = true;
-    mouse.nx = (ev.clientX / W) * 2 - 1; mouse.ny = (ev.clientY / H) * 2 - 1;
+    if (ev.pointerType === "mouse") {
+      mouse.x = ev.clientX; mouse.y = ev.clientY; mouse.active = true;
+      mouse.nx = (ev.clientX / W) * 2 - 1; mouse.ny = (ev.clientY / H) * 2 - 1;
+      return;
+    }
+    if (!drag || ev.pointerId !== drag.id) return;
+    var dx = ev.clientX - drag.x0, dy = ev.clientY - drag.y0;
+    if (Math.abs(dx) > 8 || Math.abs(dy) > 8) drag.moved = true;
+    touchCam.yaw = drag.yaw0 + dx / Math.max(W, 1) * 2.6;
+    touchCam.pitch = Math.max(-0.25, Math.min(0.3, drag.pitch0 + dy / Math.max(H, 1) * 0.8));
   }, { passive: true });
   function release() { mouse.active = false; }
-  document.addEventListener("pointerleave", release);
+  document.addEventListener("pointerleave", function (ev) { if (ev.pointerType === "mouse") release(); });
   window.addEventListener("blur", release);
-  window.addEventListener("pointerup", function (ev) { if (ev.pointerType === "touch") release(); });
-  window.addEventListener("pointercancel", function (ev) { if (ev.pointerType === "touch") release(); });
   window.addEventListener("pointerdown", function (ev) {
-    if (!boot.classList.contains("done")) return;
-    if (ev.target.closest && ev.target.closest("a, button, .row, .console, .hud")) return;
-    waves.push({ x: ev.clientX, y: ev.clientY, r: 4, a: 0.9 });
-    enter(si + 1);
+    if (!boot.classList.contains("done") || !onBackground(ev)) return;
+    if (ev.pointerType === "mouse") { nextScene(ev.clientX, ev.clientY); return; }
+    drag = { id: ev.pointerId, x0: ev.clientX, y0: ev.clientY, at: performance.now(), yaw0: touchCam.yaw, pitch0: touchCam.pitch, moved: false };
   });
+  window.addEventListener("pointerup", function (ev) {
+    if (!drag || ev.pointerId !== drag.id) return;
+    if (!drag.moved && performance.now() - drag.at < 450) nextScene(ev.clientX, ev.clientY);   // a tap
+    drag = null;
+  });
+  window.addEventListener("pointercancel", function (ev) { if (drag && ev.pointerId === drag.id) drag = null; });   // the page scrolled
   document.querySelectorAll(".tabs button").forEach(function (bt) {
     bt.addEventListener("click", function () { enter(+bt.getAttribute("data-scene")); });
   });
@@ -1295,13 +1843,101 @@ a.row:focus-visible { box-shadow: 0 0 0 1px var(--void) inset, 0 0 0 2px var(--w
   var rT = null;
   window.addEventListener("resize", function () { clearTimeout(rT); rT = setTimeout(resize, 120); });
 
+  /* ================= Average Active Sessions (v$active_session_history) =================
+     A stacked area per wait class, as in Enterprise Manager's performance page, sampled every
+     450 ms from the state of the scenario on screen: a switchover shows up as Commit and Network,
+     an eviction as Cluster, a backup as System I/O, a rebalance as User and System I/O.
+     Wait classes are told apart by fill pattern (solid, hatch, dots, lines), never by colour. */
+  var ashCv = document.getElementById("ash"), ashCtx = ashCv.getContext("2d"), ashAas = document.getElementById("ash-aas");
+  var ashLeg = document.querySelectorAll("#ash-legend b");
+  var WC = ["cpu", "uio", "sio", "com", "clu", "net"], ASH_N = 96, ASH_MAX = 8, ashS = [], ashDpr = 1, ashPat = {};
+  var ashCur = { cpu: 1.5, uio: 0.55, sio: 0.22, com: 0.14, clu: 0.06, net: 0.12 };
+  function ashTarget() {
+    var id = SCENES[si].id, v = { cpu: 1.5, uio: 0.55, sio: 0.22, com: 0.14, clu: id === "RAC" ? 0.3 : 0.06, net: 0.12 };
+    if (st.switching) { v.com += 2.1; v.net += 0.9; v.cpu += 0.4; }
+    if (st.warn) v.clu += 1.1;
+    if (st.evicted) { v.clu += 2.8; v.cpu += 0.5; }
+    if (st.down) { v.com += 2.4; v.net += 1.4; }
+    if (st.backup) { v.sio += 2.5; v.uio += 0.7; v.cpu += 0.3; }
+    if (st.validating) { v.uio += 1.9; v.sio += 0.4; }
+    if (st.failing) v.uio += 0.9;
+    if (st.rebal) { v.uio += 1.4; v.sio += 1.1; }
+    if (st.rebal2) { v.uio += 0.9; v.sio += 0.7; }
+    return v;
+  }
+  function ashSample() {
+    var v = ashTarget(), smp = {}, tot = 0;
+    WC.forEach(function (k) { ashCur[k] += (v[k] * (0.82 + Math.random() * 0.36) - ashCur[k]) * 0.38; smp[k] = Math.max(0, ashCur[k]); tot += smp[k]; });
+    ashS.push(smp); if (ashS.length > ASH_N) ashS.shift();
+    return tot;
+  }
+  function ashPattern(kind) {
+    var n = Math.max(4, Math.round(5 * ashDpr)), c = document.createElement("canvas"); c.width = c.height = n;
+    var g = c.getContext("2d"), lw = Math.max(1, ashDpr);
+    g.fillStyle = "rgba(242,242,238,0.07)"; g.fillRect(0, 0, n, n);
+    g.strokeStyle = g.fillStyle = "rgba(242,242,238,0.9)"; g.lineWidth = lw; g.beginPath();
+    if (kind === "uio") { g.moveTo(0, n); g.lineTo(n, 0); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1); }
+    else if (kind === "sio") { g.moveTo(n / 2, 0); g.lineTo(n / 2, n); }
+    else if (kind === "net") { g.moveTo(0, n / 2); g.lineTo(n, n / 2); }
+    else if (kind === "clu") { g.moveTo(0, 0); g.lineTo(n, n); g.moveTo(0, n); g.lineTo(n, 0); }
+    if (kind === "com") g.fillRect(n / 2 - lw / 2, n / 2 - lw / 2, lw * 1.2, lw * 1.2); else g.stroke();
+    return ashCtx.createPattern(c, "repeat");
+  }
+  function ashResize() {
+    ashDpr = Math.min(window.devicePixelRatio || 1, 2);
+    ashCv.width = Math.max(1, Math.round(ashCv.clientWidth * ashDpr)); ashCv.height = Math.round(128 * ashDpr);
+    WC.forEach(function (k) { if (k !== "cpu") ashPat[k] = ashPattern(k); });
+    drawAsh();
+  }
+  function drawAsh() {
+    var w = ashCv.width, h = ashCv.height, d = ashDpr, n = ashS.length, stp = w / (ASH_N - 1), g = ashCtx;
+    if (!n) return;
+    g.clearRect(0, 0, w, h);
+    function Y(v) { return h - v / ASH_MAX * (h - 2 * d); }
+    g.lineWidth = d; g.strokeStyle = "rgba(242,242,238,0.09)"; g.beginPath();
+    for (var gl = 2; gl < ASH_MAX; gl += 2) { var gy = Math.round(Y(gl)) + 0.5; g.moveTo(0, gy); g.lineTo(w, gy); }
+    g.stroke();
+    var base = new Float32Array(n), top = new Float32Array(n), x0 = w - (n - 1) * stp, i;
+    WC.forEach(function (k) {
+      for (i = 0; i < n; i++) top[i] = base[i] + ashS[i][k];
+      g.beginPath(); g.moveTo(x0, Y(base[0]));
+      for (i = 0; i < n; i++) g.lineTo(x0 + i * stp, Y(top[i]));
+      for (i = n - 1; i >= 0; i--) g.lineTo(x0 + i * stp, Y(base[i]));
+      g.closePath();
+      g.fillStyle = k === "cpu" ? "rgba(242,242,238,0.82)" : ashPat[k]; g.fill();
+      g.beginPath(); for (i = 0; i < n; i++) g[i ? "lineTo" : "moveTo"](x0 + i * stp, Y(top[i]));
+      g.strokeStyle = "rgba(242,242,238,0.75)"; g.stroke();
+      for (i = 0; i < n; i++) base[i] = top[i];
+    });
+    // CPU limit line (cpu_count = 4) and scale labels
+    var cy = Math.round(Y(4)) + 0.5;
+    g.setLineDash([4 * d, 4 * d]); g.strokeStyle = "rgba(242,242,238,0.6)"; g.beginPath(); g.moveTo(0, cy); g.lineTo(w, cy); g.stroke(); g.setLineDash([]);
+    g.font = "500 " + Math.round(9.5 * d) + "px 'JetBrains Mono', Consolas, monospace"; g.textBaseline = "bottom";
+    g.fillStyle = "rgba(5,5,5,0.85)"; var lbl = "MAX CPU · 4", lw2 = g.measureText(lbl).width;
+    g.fillRect(2 * d, cy - 13 * d, lw2 + 8 * d, 12 * d);
+    g.fillStyle = "#a3a39e"; g.fillText(lbl, 6 * d, cy - 2 * d);
+    g.textBaseline = "top"; g.fillText(String(ASH_MAX), 4 * d, 2 * d);
+  }
+  var ashTick = function () {
+    if (document.hidden) return;
+    var tot = ashSample();
+    drawAsh();
+    ashAas.textContent = tot.toFixed(1);
+    WC.forEach(function (k, j) { ashLeg[j].textContent = ashS[ashS.length - 1][k].toFixed(1); });
+  };
+
   buildEnv();
-  // ?scene=1..3 opens a given scenario, ?at=ms jumps into its timeline (screenshots, tests)
+  // ?scene=1..5 opens a given scenario, ?at=ms jumps into its timeline (screenshots, tests)
   var qs = /[?&]scene=(\d)/.exec(location.search), qa = /[?&]at=(\d+)/.exec(location.search);
   if (qs) si = Math.max(0, Math.min(SCENES.length - 1, +qs[1] - 1));
   resize();
   if (qa) { sceneAt -= +qa[1] / SPEED; for (var qi = 0; qi < M; qi++) { px[qi] = tx[qi]; py[qi] = ty[qi]; pz[qi] = tz[qi]; } }
   requestAnimationFrame(step);
+  for (var ai = 0; ai < ASH_N; ai++) ashSample();   // the chart opens with a full window of history
+  ashResize(); ashTick();
+  setInterval(ashTick, 450);
+  window.addEventListener("resize", function () { clearTimeout(ashRT); ashRT = setTimeout(ashResize, 120); });
+  var ashRT = null;
 })();
 </script>
 </body>
